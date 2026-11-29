@@ -484,8 +484,20 @@ class ArchiveDayControllerTest {
         .andExpect(jsonPath("$.data.track.trackNumber").value("1"))
         .andExpect(jsonPath("$.data.recordCount").value(0))
         .andExpect(jsonPath("$.data.years").isEmpty());
+
+    MusicItem trackWithNoRecords = items.saveAndFlush(new MusicItem(MusicType.TRACK));
+    externalIds.saveAndFlush(
+        new MusicExternalId(
+            trackWithNoRecords, MusicProvider.MUSICBRAINZ, ExternalIdType.RECORDING, "track-zero"));
+    mvc.perform(get(trackPath + trackWithNoRecords.getId()).header("Authorization", bearer(owner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.track.trackId").value(trackWithNoRecords.getId()))
+        .andExpect(jsonPath("$.data.track.recordingId").value("track-zero"))
+        .andExpect(jsonPath("$.data.recordCount").value(0))
+        .andExpect(jsonPath("$.data.years").isEmpty());
     mvc.perform(
-            get(path + "/group-b/tracks/" + trackA.getId()).header("Authorization", bearer(owner)))
+            get(path + "/group-b/tracks/" + trackWithNoRecords.getId())
+                .header("Authorization", bearer(owner)))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("TRACK_NOT_FOUND"));
   }

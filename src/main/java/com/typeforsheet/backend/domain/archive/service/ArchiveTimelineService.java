@@ -49,6 +49,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -220,13 +221,22 @@ public class ArchiveTimelineService {
   public ArchiveAlbumTrackResponse getAlbumTrack(Long userId, String albumKey, String trackKey) {
     requireUser(userId);
     AlbumRecords album = collectAlbumRecords(archiveRepository.findAlbumRows(userId), albumKey);
+    List<Track> tracks = tracksFor(album);
     Track selected =
-        tracksFor(album).stream()
+        tracks.stream()
             .filter(
                 track ->
                     trackKey.equals(track.recordingId())
                         || (track.trackId() != null && trackKey.equals(track.trackId().toString())))
             .findFirst()
+            .or(
+                () ->
+                    recordingIdForTrackKey(trackKey)
+                        .flatMap(
+                            recordingId ->
+                                tracks.stream()
+                                    .filter(track -> recordingId.equals(track.recordingId()))
+                                    .findFirst()))
             .orElseThrow(() -> new BusinessException(ErrorCode.TRACK_NOT_FOUND));
 
     String recordingId = selected.recordingId();
@@ -285,6 +295,22 @@ public class ArchiveTimelineService {
                         group.getKey(), List.copyOf(group.getValue())))
             .toList();
     return new ArchiveAlbumTrackResponse(albumKey, track, rows.size(), years);
+  }
+
+  private Optional<String> recordingIdForTrackKey(String trackKey) {
+    long trackId;
+    try {
+      trackId = Long.parseLong(trackKey);
+    } catch (NumberFormatException exception) {
+      return Optional.empty();
+    }
+    if (trackId <= 0) {
+      return Optional.empty();
+    }
+    return externalIds
+        .findFirstByMusicItem_IdAndProviderAndExternalIdTypeOrderByIdAsc(
+            trackId, MusicProvider.MUSICBRAINZ, ExternalIdType.RECORDING)
+        .map(MusicExternalId::getExternalId);
   }
 
   private AlbumRecords collectAlbumRecords(List<ArchiveRecordRow> rows, String albumKey) {
