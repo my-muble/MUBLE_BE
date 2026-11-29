@@ -99,6 +99,15 @@ class ArchiveDayControllerTest {
             new MusicBrainzCatalogProvider.AlbumDetail(
                 "group-b", "Album B", "Album Artist B", null, null, null, List.of(), true));
 
+    mvc.perform(
+            get("/api/archive/albums")
+                .param("sort", "MOST_RECORDED")
+                .header("Authorization", bearer(owner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.albums[1].albumKey").value("group-b"))
+        .andExpect(jsonPath("$.data.albums[1].artistName").value("Album Artist B"))
+        .andExpect(jsonPath("$.data.albums[1].albumId").doesNotExist());
+
     mvc.perform(get(URL).header("Authorization", bearer(owner)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.date").value("2026-09-25"))
@@ -372,7 +381,9 @@ class ArchiveDayControllerTest {
                 "cover-a",
                 List.of(
                     new AlbumTrack(1, "1", "No records", null, null, "track-zero"),
-                    new AlbumTrack(1, "2", "Track A", null, null, "track-a"))));
+                    new AlbumTrack(1, "2", "Track A", null, null, "track-a")),
+                2,
+                null));
     when(albums.getAlbum(albumB.getId()))
         .thenReturn(
             new AlbumDetailResponse(
@@ -384,7 +395,9 @@ class ArchiveDayControllerTest {
                 null,
                 null,
                 "cover-b",
-                List.of()));
+                List.of(),
+                0,
+                null));
     when(tracks.getTrack(trackA.getId()))
         .thenReturn(
             new TrackDetailResponse(

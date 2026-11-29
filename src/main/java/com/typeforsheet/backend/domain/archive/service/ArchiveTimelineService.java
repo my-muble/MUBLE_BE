@@ -102,7 +102,18 @@ public class ArchiveTimelineService {
                 .thenComparing(AlbumListAccumulator::titleForSort)
                 .thenComparing(AlbumListAccumulator::albumKey);
     List<AlbumCard> albums =
-        grouped.values().stream().sorted(comparator).map(AlbumListAccumulator::toResponse).toList();
+        grouped.values().stream()
+            .sorted(comparator)
+            .map(
+                album -> {
+                  AlbumMetadata metadata = album.metadata;
+                  String artistName =
+                      metadata.albumId() == null && metadata.releaseGroupId() != null
+                          ? enrichTrackAlbum(metadata, null).artistName()
+                          : metadata.artistName();
+                  return album.toResponse(artistName);
+                })
+            .toList();
     return new ArchiveAlbumListResponse(albums.size(), albums);
   }
 
@@ -438,6 +449,11 @@ public class ArchiveTimelineService {
                 MusicProvider.MUSICBRAINZ, ExternalIdType.RELEASE_GROUP, id)
             .map(mapping -> mapping.getMusicItem().getId())
             .orElse(null);
+    return enrichTrackAlbum(metadata, albumId);
+  }
+
+  private AlbumMetadata enrichTrackAlbum(AlbumMetadata metadata, Long albumId) {
+    String id = metadata.releaseGroupId();
     try {
       var album = catalog.getAlbumDetail(id);
       return new AlbumMetadata(
@@ -693,12 +709,12 @@ public class ArchiveTimelineService {
       return metadata.albumKey();
     }
 
-    private AlbumCard toResponse() {
+    private AlbumCard toResponse(String artistName) {
       return new AlbumCard(
           metadata.albumKey(),
           metadata.albumId(),
           metadata.title(),
-          metadata.artistName(),
+          artistName,
           metadata.coverImageUrl(),
           recordCount);
     }

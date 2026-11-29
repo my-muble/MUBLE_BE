@@ -201,7 +201,9 @@ class ArchiveTimelineServiceTest {
         null,
         null,
         "cover-" + releaseGroupId,
-        List.of());
+        List.of(),
+        0,
+        null);
   }
 
   private TrackDetailResponse track(Long id, String releaseGroupId, String cover) {
