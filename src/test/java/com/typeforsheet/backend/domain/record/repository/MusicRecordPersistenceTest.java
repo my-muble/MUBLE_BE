@@ -2,8 +2,12 @@ package com.typeforsheet.backend.domain.record.repository;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.typeforsheet.backend.domain.music.entity.ExternalIdType;
+import com.typeforsheet.backend.domain.music.entity.MusicExternalId;
 import com.typeforsheet.backend.domain.music.entity.MusicItem;
+import com.typeforsheet.backend.domain.music.entity.MusicProvider;
 import com.typeforsheet.backend.domain.music.entity.MusicType;
+import com.typeforsheet.backend.domain.music.repository.MusicExternalIdRepository;
 import com.typeforsheet.backend.domain.music.repository.MusicItemRepository;
 import com.typeforsheet.backend.domain.record.entity.MusicRecord;
 import com.typeforsheet.backend.domain.record.entity.RecordCreateRequest;
@@ -11,6 +15,8 @@ import com.typeforsheet.backend.domain.user.entity.User;
 import com.typeforsheet.backend.domain.user.repository.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 class MusicRecordPersistenceTest {
   @Autowired UserRepository users;
   @Autowired MusicItemRepository musicItems;
+  @Autowired MusicExternalIdRepository externalIds;
   @Autowired MusicRecordRepository records;
   @Autowired RecordCreateRequestRepository requests;
   @Autowired JdbcTemplate jdbc;
@@ -44,6 +51,43 @@ class MusicRecordPersistenceTest {
     assertEquals(
         MusicType.TRACK, records.findById(third.getId()).orElseThrow().getMusicItem().getType());
     assertEquals(first.getCreatedAt(), first.getUpdatedAt());
+  }
+
+  @Test
+  void findsLatestRatedAlbumRecordForOnlyTheRequestedUser() {
+    User user = users.save(new User("rating owner"));
+    User other = users.save(new User("other listener"));
+    MusicItem album = musicItems.save(new MusicItem(MusicType.ALBUM));
+    MusicItem unratedAlbum = musicItems.save(new MusicItem(MusicType.ALBUM));
+    String albumId = UUID.randomUUID().toString();
+    String unratedAlbumId = UUID.randomUUID().toString();
+    externalIds.save(
+        new MusicExternalId(
+            album, MusicProvider.MUSICBRAINZ, ExternalIdType.RELEASE_GROUP, albumId));
+    externalIds.save(
+        new MusicExternalId(
+            unratedAlbum, MusicProvider.MUSICBRAINZ, ExternalIdType.RELEASE_GROUP, unratedAlbumId));
+
+    MusicRecord first = records.save(new MusicRecord(user, album, (byte) 6, null, false));
+    MusicRecord latest = records.save(new MusicRecord(user, album, (byte) 9, null, true));
+    records.save(new MusicRecord(user, album, null, "text only", false));
+    records.save(new MusicRecord(other, album, (byte) 10, null, false));
+    records.saveAndFlush(new MusicRecord(other, unratedAlbum, (byte) 10, null, false));
+    jdbc.update(
+        "UPDATE music_records SET created_at = ? WHERE id = ?",
+        latest.getCreatedAt(),
+        first.getId());
+
+    var ratings =
+        records.findLatestAlbumRatings(
+            user.getId(),
+            MusicProvider.MUSICBRAINZ,
+            ExternalIdType.RELEASE_GROUP,
+            List.of(albumId, unratedAlbumId));
+
+    assertEquals(1, ratings.size());
+    assertEquals(albumId, ratings.getFirst().getExternalId());
+    assertEquals((byte) 9, ratings.getFirst().getRatingHalfSteps());
   }
 
   @Test

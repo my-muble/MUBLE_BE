@@ -1,11 +1,12 @@
 package com.typeforsheet.backend.domain.search.controller;
 
 import com.typeforsheet.backend.domain.search.dto.response.MusicSearchPreviewResponse;
-import com.typeforsheet.backend.domain.search.dto.response.MusicSearchResponses.Album;
+import com.typeforsheet.backend.domain.search.dto.response.MusicSearchResponses.AlbumWithMyRating;
 import com.typeforsheet.backend.domain.search.dto.response.MusicSearchResponses.Artist;
 import com.typeforsheet.backend.domain.search.dto.response.MusicSearchResponses.SearchPage;
 import com.typeforsheet.backend.domain.search.dto.response.MusicSearchResponses.Track;
 import com.typeforsheet.backend.domain.search.dto.response.UnifiedMusicSearchResponse;
+import com.typeforsheet.backend.domain.search.service.AlbumSearchService;
 import com.typeforsheet.backend.domain.search.service.MusicSearchPreviewService;
 import com.typeforsheet.backend.domain.search.service.MusicSearchService;
 import com.typeforsheet.backend.global.response.ApiResponse;
@@ -14,6 +15,8 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -28,6 +31,7 @@ public class MusicSearchController {
 
   private final MusicSearchService musicSearchService;
   private final MusicSearchPreviewService musicSearchPreviewService;
+  private final AlbumSearchService albumSearchService;
 
   @GetMapping
   @Operation(summary = "통합 음악 검색", description = "곡·앨범·아티스트 검색 결과를 통합하여 반환합니다.")
@@ -69,15 +73,18 @@ public class MusicSearchController {
   }
 
   @GetMapping("/albums")
-  @Operation(summary = "앨범 검색", description = "MusicBrainz에서 앨범을 검색하고 커버 이미지 정보를 반환합니다.")
-  public ApiResponse<SearchPage<Album>> searchAlbums(
+  @Operation(summary = "앨범 검색", description = "앨범을 검색하고 커버 이미지와 로그인한 사용자의 최근 별점을 반환합니다.")
+  public ApiResponse<SearchPage<AlbumWithMyRating>> searchAlbums(
+      @AuthenticationPrincipal Jwt jwt,
       @Parameter(description = "검색어", example = "Palette") @RequestParam String query,
       @Parameter(description = "검색 결과 개수 (1~20)", example = "10") @RequestParam(defaultValue = "10")
           int limit,
       @Parameter(description = "검색 시작 위치", example = "0") @RequestParam(defaultValue = "0")
           int offset) {
 
-    SearchPage<Album> result = musicSearchService.searchAlbums(query, limit, offset);
+    Long userId = Long.valueOf(jwt.getSubject());
+    SearchPage<AlbumWithMyRating> result =
+        albumSearchService.searchAlbums(query, limit, offset, userId);
 
     return ApiResponse.success("앨범 검색에 성공했습니다.", result);
   }
