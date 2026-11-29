@@ -185,7 +185,9 @@ class ArchiveTimelineServiceTest {
         null,
         null,
         cover,
-        List.of());
+        List.of(),
+        null,
+        null);
   }
 
   private AlbumDetailResponse namedAlbum(
