@@ -46,6 +46,34 @@ class HomePublicRecordControllerTest {
   @MockitoBean TrackDetailService tracks;
 
   @Test
+  void documentsHomeExamplesAndCollapsesSwaggerOperationsByDefault() throws Exception {
+    String paths = "$.paths";
+    String publicExamples =
+        paths
+            + "['/api/home/public-records'].get.responses['200'].content['application/json'].examples";
+    String rankingResponses = paths + "['/api/home/rankings'].get.responses";
+    String rankingExamples = rankingResponses + "['200'].content['application/json'].examples";
+
+    var docs =
+        mvc.perform(get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath(publicExamples + "['공개 기록 조회'].value.data.length()").value(1))
+            .andExpect(jsonPath(publicExamples + "['공개 기록 없음'].value.data").isEmpty())
+            .andExpect(jsonPath(rankingExamples + "['앨범 랭킹'].value.data[0].rankingScore").exists())
+            .andExpect(jsonPath(rankingExamples + "['빈 랭킹'].value.data").isEmpty());
+
+    for (String code : List.of("401", "404", "409", "500", "502")) {
+      docs.andExpect(
+          jsonPath(rankingResponses + "['" + code + "'].content['application/json'].schema")
+              .exists());
+    }
+
+    mvc.perform(get("/v3/api-docs/swagger-config"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.docExpansion").value("none"));
+  }
+
+  @Test
   void rejectsRequestsWithoutAnAccessToken() throws Exception {
     mvc.perform(get(URL))
         .andExpect(status().isUnauthorized())
