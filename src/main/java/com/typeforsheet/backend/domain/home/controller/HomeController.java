@@ -8,6 +8,7 @@ import com.typeforsheet.backend.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -66,34 +67,6 @@ public class HomeController {
                                         "rating": 4.5,
                                         "contentPreview": null,
                                         "createdAt": "2026-11-25T10:40:00"
-                                      },
-                                      {
-                                        "recordId": 302,
-                                        "authorNickname": "서연",
-                                        "music": {
-                                          "musicId": 456,
-                                          "type": "TRACK",
-                                          "title": "밤편지",
-                                          "artistName": "IU",
-                                          "coverImageUrl": null
-                                        },
-                                        "rating": null,
-                                        "contentPreview": "가사가 정말 마음에 드는 곡!",
-                                        "createdAt": "2026-11-25T10:30:00"
-                                      },
-                                      {
-                                        "recordId": 301,
-                                        "authorNickname": "하늘",
-                                        "music": {
-                                          "musicId": 123,
-                                          "type": "ALBUM",
-                                          "title": "Palette",
-                                          "artistName": "IU",
-                                          "coverImageUrl": "https://example.com/album-cover.jpg"
-                                        },
-                                        "rating": 4.0,
-                                        "contentPreview": "오랜만에 다시 들었는데 좋았어.",
-                                        "createdAt": "2026-11-24T18:20:00"
                                       }
                                     ]
                                   }
@@ -183,7 +156,7 @@ public class HomeController {
                                 """),
                       @ExampleObject(
                           name = "빈 랭킹",
-                          summary = "최근 1시간 공개 기록이 없는 경우",
+                          summary = "집계할 앨범이 없는 경우",
                           value =
                               """
                                 {
@@ -196,89 +169,39 @@ public class HomeController {
                     })),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "401",
-            description = "인증 실패",
+            description = "인증 정보가 없거나 Access Token이 유효하지 않음",
             content =
                 @Content(
                     mediaType = "application/json",
-                    examples =
-                        @ExampleObject(
-                            value =
-                                """
-                            {
-                              "success": false,
-                              "code": "INVALID_ACCESS_TOKEN",
-                              "message": "유효하지 않거나 만료된 Access Token입니다.",
-                              "data": null
-                            }
-                            """))),
+                    schema = @Schema(implementation = ApiResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "404",
-            description = "대표 음악 또는 외부 앨범을 찾을 수 없음",
+            description = "대표 음악 또는 외부 앨범을 찾을 수 없음 (MUSIC_EXTERNAL_ID_NOT_FOUND)",
             content =
                 @Content(
                     mediaType = "application/json",
-                    examples =
-                        @ExampleObject(
-                            value =
-                                """
-                            {
-                              "success": false,
-                              "code": "MUSIC_EXTERNAL_ID_NOT_FOUND",
-                              "message": "외부 음악을 찾을 수 없습니다.",
-                              "data": null
-                            }
-                            """))),
+                    schema = @Schema(implementation = ApiResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "409",
-            description = "음악 내부 ID 매핑 충돌",
+            description = "동일한 음악의 내부 ID 매핑 충돌 (MUSIC_MAPPING_CONFLICT)",
             content =
                 @Content(
                     mediaType = "application/json",
-                    examples =
-                        @ExampleObject(
-                            value =
-                                """
-                            {
-                              "success": false,
-                              "code": "MUSIC_MAPPING_CONFLICT",
-                              "message": "동일한 음악의 내부 ID 매핑이 충돌합니다.",
-                              "data": null
-                            }
-                            """))),
+                    schema = @Schema(implementation = ApiResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "500",
-            description = "음악 매핑 누락 또는 서버 오류",
+            description = "음악 외부 ID 매핑 누락 (MUSIC_MAPPING_MISSING) 또는 내부 오류",
             content =
                 @Content(
                     mediaType = "application/json",
-                    examples =
-                        @ExampleObject(
-                            value =
-                                """
-                            {
-                              "success": false,
-                              "code": "MUSIC_MAPPING_MISSING",
-                              "message": "음악 외부 ID 매핑이 없습니다.",
-                              "data": null
-                            }
-                            """))),
+                    schema = @Schema(implementation = ApiResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "502",
-            description = "MusicBrainz 외부 음악 조회 실패",
+            description = "MusicBrainz 조회 실패 (MUSIC_CATALOG_UNAVAILABLE)",
             content =
                 @Content(
                     mediaType = "application/json",
-                    examples =
-                        @ExampleObject(
-                            value =
-                                """
-                            {
-                              "success": false,
-                              "code": "MUSIC_CATALOG_UNAVAILABLE",
-                              "message": "외부 음악 검색 서비스를 사용할 수 없습니다.",
-                              "data": null
-                            }
-                            """)))
+                    schema = @Schema(implementation = ApiResponse.class)))
       })
   @GetMapping("/rankings")
   public ApiResponse<List<HomeRankingResponse>> getRankings() {

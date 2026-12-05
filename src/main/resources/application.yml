@@ -15,6 +15,7 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+    doc-expansion: none
 
 app:
   jwt:
