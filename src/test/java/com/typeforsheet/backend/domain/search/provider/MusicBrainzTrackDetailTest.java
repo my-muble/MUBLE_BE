@@ -21,6 +21,77 @@ class MusicBrainzTrackDetailTest {
   private static final String MISSING = "11234567-1234-1234-1234-123456789abc";
 
   @Test
+  void rankingLookupMatchesTrackDetailWithOneRequestAndFallsBackAtLookupLimit() throws Exception {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AtomicInteger requests = new AtomicInteger();
+    String compilation =
+        """
+        {"id":"%s","title":"Compilation","status":"Official","date":"1990",
+         "artist-credit":[],"release-group":{"id":"%s","primary-type":"Album",
+         "secondary-types":["Compilation"]}}
+        """
+            .formatted(RELEASE1, GROUP1);
+    String original =
+        """
+        {"id":"%s","title":"Original","status":"Official","date":"2000",
+         "artist-credit":[{"artist":{"id":"artist-id"}}],
+         "release-group":{"id":"%s","primary-type":"Album","secondary-types":[]}}
+        """
+            .formatted(RELEASE2, GROUP2);
+    server.createContext(
+        "/ws/2/",
+        exchange -> {
+          requests.incrementAndGet();
+          String path = exchange.getRequestURI().getPath();
+          String query = exchange.getRequestURI().getRawQuery();
+          String json;
+          if (path.equals("/ws/2/release")) {
+            json = "{\"release-count\":2,\"releases\":[" + compilation + "," + original + "]}";
+          } else {
+            String id = path.substring(path.lastIndexOf('/') + 1);
+            json =
+                """
+            {"id":"%s","title":"Track","artist-credit":[{"artist":{"id":"artist-id"}}]
+            """
+                    .formatted(id);
+            if (query.contains("+releases")) {
+              String releases =
+                  switch (id) {
+                    case REC -> original + "," + compilation;
+                    case NO_ALBUM -> "";
+                    default -> String.join(",", java.util.Collections.nCopies(25, compilation));
+                  };
+              json += ",\"releases\":[" + releases + "]";
+            }
+            json += "}";
+          }
+          byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+          exchange.sendResponseHeaders(200, bytes.length);
+          exchange.getResponseBody().write(bytes);
+          exchange.close();
+        });
+    server.start();
+    try {
+      var provider =
+          new MusicBrainzCatalogProvider(
+              JsonMapper.builder().build(),
+              "http://127.0.0.1:" + server.getAddress().getPort(),
+              "test");
+      String representative = provider.findRepresentativeReleaseGroupId(REC);
+      assertEquals(GROUP2, representative);
+      assertEquals(1, requests.get());
+      assertEquals(representative, provider.getTrackDetail(REC).releaseGroupId());
+      assertEquals(3, requests.get());
+      assertNull(provider.findRepresentativeReleaseGroupId(NO_ALBUM));
+      assertEquals(4, requests.get());
+      assertEquals(GROUP2, provider.findRepresentativeReleaseGroupId(ALIAS));
+      assertEquals(6, requests.get());
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   void parsesRecordingSelectsAlbumAcrossPagesAndAllowsNoAlbum() throws Exception {
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     AtomicInteger requests = new AtomicInteger();

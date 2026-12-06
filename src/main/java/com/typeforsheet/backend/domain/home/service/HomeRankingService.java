@@ -147,7 +147,7 @@ public class HomeRankingService {
     }
 
     // 외부 호출 중에는 캐시 잠금을 유지하지 않는다.
-    String releaseGroupId = catalog.getTrackDetail(recordingId).releaseGroupId();
+    String releaseGroupId = catalog.findRepresentativeReleaseGroupId(recordingId);
     synchronized (representativeAlbums) {
       representativeAlbums.put(
           trackId,
