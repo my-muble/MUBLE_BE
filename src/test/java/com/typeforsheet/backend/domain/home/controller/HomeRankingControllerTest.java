@@ -144,7 +144,7 @@ class HomeRankingControllerTest {
         .andExpect(jsonPath("$.data[0].coverImageUrl").value("cover"))
         .andExpect(jsonPath("$.data[0].rankingScore").value(9));
 
-    verify(catalog, times(1)).getTrackDetail(RECORDING_ID);
+    verify(catalog, times(1)).findRepresentativeReleaseGroupId(RECORDING_ID);
     verify(musicResolver, times(1))
         .resolve(new ResolveMusicRequest("MUSICBRAINZ", "RELEASE_GROUP", RELEASE_GROUP_ID));
     verify(albums, times(1)).getAlbum(album.getId());
@@ -271,8 +271,8 @@ class HomeRankingControllerTest {
         .andExpect(jsonPath("$.data[0].albumId").value(album.getId()))
         .andExpect(jsonPath("$.data[0].rankingScore").value(3));
 
-    verify(catalog, times(1)).getTrackDetail(RECORDING_ID);
-    verify(catalog, times(1)).getTrackDetail(SECOND_RECORDING_ID);
+    verify(catalog, times(1)).findRepresentativeReleaseGroupId(RECORDING_ID);
+    verify(catalog, times(1)).findRepresentativeReleaseGroupId(SECOND_RECORDING_ID);
     verify(musicResolver, times(1))
         .resolve(new ResolveMusicRequest("MUSICBRAINZ", "RELEASE_GROUP", RELEASE_GROUP_ID));
   }
@@ -297,14 +297,14 @@ class HomeRankingControllerTest {
     mvc.perform(authorized(viewer))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data[0].rankingScore").value(3));
-    verify(catalog, times(1)).getTrackDetail(RECORDING_ID);
+    verify(catalog, times(1)).findRepresentativeReleaseGroupId(RECORDING_ID);
 
     var expiration = NOW.plusMinutes(10).atZone(clock.getZone()).toInstant();
     when(clock.instant()).thenReturn(expiration);
     mvc.perform(authorized(viewer))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data[0].rankingScore").value(3));
-    verify(catalog, times(2)).getTrackDetail(RECORDING_ID);
+    verify(catalog, times(2)).findRepresentativeReleaseGroupId(RECORDING_ID);
   }
 
   @Test
@@ -315,7 +315,7 @@ class HomeRankingControllerTest {
     attachRecording(track, RECORDING_ID);
     save(viewer, track, (byte) 10, null, false, NOW.minusMinutes(2));
 
-    when(catalog.getTrackDetail(RECORDING_ID))
+    when(catalog.findRepresentativeReleaseGroupId(RECORDING_ID))
         .thenThrow(new BusinessException(ErrorCode.MUSIC_CATALOG_UNAVAILABLE));
 
     mvc.perform(authorized(viewer))
@@ -333,7 +333,7 @@ class HomeRankingControllerTest {
     attachRecording(track, RECORDING_ID);
     save(viewer, track, null, "record", false, NOW.minusMinutes(2));
 
-    when(catalog.getTrackDetail(RECORDING_ID))
+    when(catalog.findRepresentativeReleaseGroupId(RECORDING_ID))
         .thenThrow(new BusinessException(ErrorCode.MUSIC_EXTERNAL_ID_NOT_FOUND));
 
     mvc.perform(authorized(viewer))
@@ -377,10 +377,7 @@ class HomeRankingControllerTest {
   }
 
   private void representative(String recordingId, String releaseGroupId) {
-    when(catalog.getTrackDetail(recordingId))
-        .thenReturn(
-            new MusicBrainzCatalogProvider.TrackDetail(
-                recordingId, "track", "artist", null, null, "album", releaseGroupId, "2020-01-01"));
+    when(catalog.findRepresentativeReleaseGroupId(recordingId)).thenReturn(releaseGroupId);
   }
 
   private void resolveToAlbum(String releaseGroupId, MusicItem album) {

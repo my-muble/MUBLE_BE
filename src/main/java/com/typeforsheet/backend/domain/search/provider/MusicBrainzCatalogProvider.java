@@ -342,43 +342,10 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
   }
 
   public TrackDetail getTrackDetail(String id, String albumGroupId) {
-    JsonNode recording =
-        requestUrl(
-            baseUrl + "/ws/2/recording/" + id + "?fmt=json&inc=artist-credits",
-            true,
-            response -> validUuid(value(response, "id")) && value(response, "title") != null);
-    if (recording == null) throw new BusinessException(ErrorCode.MUSIC_EXTERNAL_ID_NOT_FOUND);
+    JsonNode recording = lookupRecording(id, "artist-credits");
     String recordingId = value(recording, "id");
     String title = value(recording, "title");
-    if (!validUuid(recordingId) || title == null) throw invalidData("recording_metadata");
-
-    List<JsonNode> releases = new ArrayList<>();
-    int offset = 0;
-    while (true) {
-      int pageOffset = offset;
-      JsonNode page =
-          requestUrl(
-              baseUrl
-                  + "/ws/2/release?recording="
-                  + recordingId
-                  + "&fmt=json&inc=artist-credits+release-groups&limit=100&offset="
-                  + pageOffset,
-              false,
-              false,
-              response -> validReleasePage(response, pageOffset, true));
-      JsonNode entries = page.path("releases");
-      int count = page.path("release-count").asInt(-1);
-      if (!entries.isArray() || count < 0) throw invalidData("recording_release_page");
-      int size = 0;
-      for (JsonNode release : entries) {
-        if (validUuid(value(release, "id"))
-            && validUuid(value(release.path("release-group"), "id"))) releases.add(release);
-        size++;
-      }
-      offset += size;
-      if (offset >= count) break;
-      if (size == 0) throw invalidData("recording_release_empty_page");
-    }
+    List<JsonNode> releases = browseRecordingReleases(recordingId);
     if (albumGroupId != null) {
       JsonNode group =
           requestUrl(
@@ -402,8 +369,7 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
           canonicalGroupId,
           value(group, "first-release-date"));
     }
-    releases.sort(Comparator.comparing(release -> value(release, "id")));
-    var selected = RepresentativeReleaseSelector.select(recording, releases);
+    var selected = selectRepresentativeRelease(recording, releases);
     JsonNode length = recording.path("length");
     Long duration = length.isIntegralNumber() ? length.asLong() : null;
     return new TrackDetail(
@@ -415,6 +381,86 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
         selected == null ? null : selected.albumTitle(),
         selected == null ? null : selected.releaseGroupId(),
         selected == null ? null : selected.releaseDate());
+  }
+
+  public String findRepresentativeReleaseGroupId(String id) {
+    JsonNode recording = lookupRecording(id, "artist-credits+releases+release-groups");
+    JsonNode embeddedReleases = recording.path("releases");
+    List<JsonNode> releases = new ArrayList<>();
+
+    // MusicBrainz caps linked entities in a lookup at 25.
+    if (embeddedReleases.isArray() && embeddedReleases.size() < 25) {
+      for (JsonNode release : embeddedReleases) {
+        if (!validReleaseForSelection(release)
+            || !release.path("artist-credit").isArray()
+            || !release.has("status")
+            || !release.has("date")
+            || !release.path("release-group").has("primary-type")
+            || !release.path("release-group").path("secondary-types").isArray()) {
+          releases = browseRecordingReleases(value(recording, "id"));
+          break;
+        }
+        releases.add(release);
+      }
+    } else {
+      releases = browseRecordingReleases(value(recording, "id"));
+    }
+
+    var selected = selectRepresentativeRelease(recording, releases);
+    return selected == null ? null : selected.releaseGroupId();
+  }
+
+  private JsonNode lookupRecording(String id, String includes) {
+    JsonNode recording =
+        requestUrl(
+            baseUrl + "/ws/2/recording/" + id + "?fmt=json&inc=" + includes,
+            true,
+            response -> validUuid(value(response, "id")) && value(response, "title") != null);
+    if (recording == null) throw new BusinessException(ErrorCode.MUSIC_EXTERNAL_ID_NOT_FOUND);
+    if (!validUuid(value(recording, "id")) || value(recording, "title") == null) {
+      throw invalidData("recording_metadata");
+    }
+    return recording;
+  }
+
+  private List<JsonNode> browseRecordingReleases(String recordingId) {
+    List<JsonNode> releases = new ArrayList<>();
+    int offset = 0;
+    while (true) {
+      int pageOffset = offset;
+      JsonNode page =
+          requestUrl(
+              baseUrl
+                  + "/ws/2/release?recording="
+                  + recordingId
+                  + "&fmt=json&inc=artist-credits+release-groups&limit=100&offset="
+                  + pageOffset,
+              false,
+              false,
+              response -> validReleasePage(response, pageOffset, true));
+      JsonNode entries = page.path("releases");
+      int count = page.path("release-count").asInt(-1);
+      if (!entries.isArray() || count < 0) throw invalidData("recording_release_page");
+      int size = 0;
+      for (JsonNode release : entries) {
+        if (validReleaseForSelection(release)) releases.add(release);
+        size++;
+      }
+      offset += size;
+      if (offset >= count) break;
+      if (size == 0) throw invalidData("recording_release_empty_page");
+    }
+    return releases;
+  }
+
+  private boolean validReleaseForSelection(JsonNode release) {
+    return validUuid(value(release, "id")) && validUuid(value(release.path("release-group"), "id"));
+  }
+
+  private RepresentativeReleaseSelector.SelectedRelease selectRepresentativeRelease(
+      JsonNode recording, List<JsonNode> releases) {
+    releases.sort(Comparator.comparing(release -> value(release, "id")));
+    return RepresentativeReleaseSelector.select(recording, releases);
   }
 
   public AlbumDetail getAlbumDetail(String id) {
