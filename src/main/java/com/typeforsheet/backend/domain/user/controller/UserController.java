@@ -33,7 +33,9 @@ public class UserController {
   private final UserService userService;
   private final RecordStatsService recordStatsService;
 
-  @Operation(summary = "내 정보 조회", description = "로그인한 사용자의 ID와 닉네임을 조회합니다. 닉네임 미설정 시 null을 반환합니다.")
+  @Operation(
+      summary = "내 정보 조회",
+      description = "로그인한 사용자의 내부 ID, MUSE ID와 닉네임을 조회합니다. 닉네임 미설정 시 null을 반환합니다.")
   @GetMapping
   public ApiResponse<UserProfileResponse> getMyProfile(@AuthenticationPrincipal Jwt jwt) {
 

@@ -17,6 +17,8 @@ public enum ErrorCode {
 
   ACCESS_DENIED(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
 
+  MUSE_ID_EXHAUSTED(HttpStatus.SERVICE_UNAVAILABLE, "새 MUSE ID를 발급할 수 없습니다."),
+
   USER_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 회원입니다."),
 
   INVALID_GOOGLE_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 Google 인증 토큰입니다."),
