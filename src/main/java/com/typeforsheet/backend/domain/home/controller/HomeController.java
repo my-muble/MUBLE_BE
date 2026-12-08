@@ -116,7 +116,8 @@ public class HomeController {
 
   @Operation(
       summary = "홈 앨범 랭킹 조회",
-      description = "최근 1시간 내 작성된 공개 기록을 기반으로 앨범별 점수를 집계해 상위 10개 앨범을 조회합니다.")
+      description =
+          "최근 1시간 내 작성된 공개 기록을 기반으로 앨범별 점수를 집계해 상위 10개 앨범을 조회합니다. 일부 음악 정보 조회에 실패하면 해당 항목을 제외하고 조회 가능한 결과를 반환합니다.")
   @ApiResponses(
       value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(

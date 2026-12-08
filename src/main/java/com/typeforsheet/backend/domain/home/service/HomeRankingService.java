@@ -39,6 +39,7 @@ public class HomeRankingService {
   private static final int MAX_RANKINGS = 10;
   private static final int MAX_CACHED_TRACKS = 1024;
   private static final Duration REPRESENTATIVE_ALBUM_TTL = Duration.ofMinutes(10);
+  private static final Duration RANKING_LOOKUP_BUDGET = Duration.ofSeconds(10);
 
   private final HomeRankingRepository rankings;
   private final MusicExternalIdRepository externalIds;
@@ -59,12 +60,22 @@ public class HomeRankingService {
       return List.of();
     }
 
+    long lookupDeadline = System.nanoTime() + RANKING_LOOKUP_BUDGET.toNanos();
     Map<Long, AlbumTotals> totalsByAlbum = new HashMap<>();
+    boolean trackLookupBudgetExhausted = false;
 
     // 동일 대표 releaseGroupId를 여러 곡이 공유해도 한 번만 연결한다.
     Map<String, Long> resolvedAlbumIds = new HashMap<>();
 
     for (HomeRankingCountRow row : rows) {
+      if (row.getMusicType() == MusicType.TRACK && !hasLookupBudget(lookupDeadline)) {
+        if (!trackLookupBudgetExhausted) {
+          log.warn("Home ranking representative album lookup budget exhausted");
+          trackLookupBudgetExhausted = true;
+        }
+        continue;
+      }
+
       try {
         Long albumId;
 
@@ -109,6 +120,11 @@ public class HomeRankingService {
     // 일부 앨범 메타데이터 조회에 실패해도 다음 순위의 앨범으로 응답을 채운다.
     List<HomeRankingResponse> responses = new ArrayList<>(MAX_RANKINGS);
     for (AlbumRank rank : ordered) {
+      if (!hasLookupBudget(lookupDeadline)) {
+        log.warn("Home ranking album detail lookup budget exhausted");
+        break;
+      }
+
       try {
         var album = albums.getAlbum(rank.albumId());
         responses.add(
@@ -132,6 +148,10 @@ public class HomeRankingService {
       }
     }
     return List.copyOf(responses);
+  }
+
+  private boolean hasLookupBudget(long deadlineNanos) {
+    return System.nanoTime() < deadlineNanos;
   }
 
   private boolean isRecoverableMusicLookupFailure(BusinessException exception) {

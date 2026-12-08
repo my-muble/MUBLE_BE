@@ -385,6 +385,33 @@ class HomeRankingControllerTest {
         .andExpect(jsonPath("$.data[9].albumId").value(candidateAlbums.get(10).getId()));
   }
 
+  @Test
+  void propagatesMusicMappingConflict() throws Exception {
+    User viewer = user("ranking-mapping-conflict");
+    MusicItem album = music(MusicType.ALBUM);
+    save(viewer, album, null, "record", false, NOW.minusMinutes(1));
+
+    when(albums.getAlbum(album.getId()))
+        .thenThrow(new BusinessException(ErrorCode.MUSIC_MAPPING_CONFLICT));
+
+    mvc.perform(authorized(viewer))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("MUSIC_MAPPING_CONFLICT"));
+  }
+
+  @Test
+  void convertsUnexpectedRuntimeExceptionToInternalServerError() throws Exception {
+    User viewer = user("ranking-unexpected-error");
+    MusicItem album = music(MusicType.ALBUM);
+    save(viewer, album, null, "record", false, NOW.minusMinutes(1));
+
+    when(albums.getAlbum(album.getId())).thenThrow(new IllegalStateException("unexpected"));
+
+    mvc.perform(authorized(viewer))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+  }
+
   private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder authorized(
       User viewer) {
     return get(URL).header("Authorization", "Bearer " + tokens.createAccessToken(viewer.getId()));
