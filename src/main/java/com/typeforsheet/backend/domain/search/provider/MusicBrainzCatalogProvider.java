@@ -92,6 +92,13 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
     JsonNode root = request("recording", query, limit, offset);
 
     Map<String, Track> results = new LinkedHashMap<>();
+    Set<String> standardTrackKeys = new HashSet<>();
+
+    for (JsonNode item : root.path("recordings")) {
+      if (!isDolbyAtmosMix(item)) {
+        standardTrackKeys.add(trackMatchKey(item));
+      }
+    }
 
     for (JsonNode item : root.path("recordings")) {
 
@@ -99,6 +106,10 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
       String title = value(item, "title");
 
       if (id == null || title == null) {
+        continue;
+      }
+
+      if (isDolbyAtmosMix(item) && standardTrackKeys.contains(trackMatchKey(item))) {
         continue;
       }
 
@@ -131,6 +142,23 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
         root.path("count").asInt(0),
         limit,
         offset);
+  }
+
+  private boolean isDolbyAtmosMix(JsonNode recording) {
+    String disambiguation = value(recording, "disambiguation");
+    return disambiguation != null && "dolby atmos mix".equalsIgnoreCase(disambiguation.trim());
+  }
+
+  private String trackMatchKey(JsonNode recording) {
+    String title = value(recording, "title");
+    String artistId = firstArtistId(recording);
+
+    if (title == null) return "";
+    if (artistId != null) return title.toLowerCase(java.util.Locale.ROOT) + "|" + artistId;
+
+    return title.toLowerCase(java.util.Locale.ROOT)
+        + "|"
+        + artistCredit(recording).toLowerCase(java.util.Locale.ROOT);
   }
 
   @Override
