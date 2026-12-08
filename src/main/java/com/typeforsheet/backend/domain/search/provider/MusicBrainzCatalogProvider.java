@@ -95,8 +95,12 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
     Set<String> standardTrackKeys = new HashSet<>();
 
     for (JsonNode item : root.path("recordings")) {
-      if (!isDolbyAtmosMix(item)) {
-        standardTrackKeys.add(trackMatchKey(item));
+      String id = value(item, "id");
+      String title = value(item, "title");
+      String matchKey = trackMatchKey(item);
+
+      if (id != null && title != null && !isDistinctVersion(item) && matchKey != null) {
+        standardTrackKeys.add(matchKey);
       }
     }
 
@@ -109,7 +113,11 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
         continue;
       }
 
-      if (isDolbyAtmosMix(item) && standardTrackKeys.contains(trackMatchKey(item))) {
+      String matchKey = trackMatchKey(item);
+      if (isDolbyAtmosMix(item)
+          && !isDistinctVersion(item)
+          && matchKey != null
+          && standardTrackKeys.contains(matchKey)) {
         continue;
       }
 
@@ -149,16 +157,29 @@ public class MusicBrainzCatalogProvider implements MusicCatalogProvider {
     return disambiguation != null && "dolby atmos mix".equalsIgnoreCase(disambiguation.trim());
   }
 
+  private boolean isDistinctVersion(JsonNode recording) {
+    String disambiguation = value(recording, "disambiguation");
+    String title = value(recording, "title");
+    String versionDetails =
+        ((disambiguation == null ? "" : disambiguation) + " " + title)
+            .toLowerCase(java.util.Locale.ROOT);
+    return versionDetails.matches(".*\\b(live|remix)\\b.*");
+  }
+
   private String trackMatchKey(JsonNode recording) {
     String title = value(recording, "title");
-    String artistId = firstArtistId(recording);
+    if (title == null) return null;
 
-    if (title == null) return "";
-    if (artistId != null) return title.toLowerCase(java.util.Locale.ROOT) + "|" + artistId;
+    List<String> artistIds = new ArrayList<>();
+    for (JsonNode credit : recording.path("artist-credit")) {
+      JsonNode artist = credit.path("artist");
+      String artistId = value(artist, "id");
+      if (artistId == null) return null;
+      artistIds.add(artistId);
+    }
 
-    return title.toLowerCase(java.util.Locale.ROOT)
-        + "|"
-        + artistCredit(recording).toLowerCase(java.util.Locale.ROOT);
+    if (artistIds.isEmpty()) return null;
+    return title.trim().toLowerCase(java.util.Locale.ROOT) + "|" + String.join(",", artistIds);
   }
 
   @Override
