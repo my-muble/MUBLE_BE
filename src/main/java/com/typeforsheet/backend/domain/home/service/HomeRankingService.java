@@ -39,7 +39,7 @@ public class HomeRankingService {
   private static final int MAX_RANKINGS = 10;
   private static final int MAX_CACHED_TRACKS = 1024;
   private static final Duration REPRESENTATIVE_ALBUM_TTL = Duration.ofMinutes(10);
-  private static final Duration RANKING_LOOKUP_BUDGET = Duration.ofSeconds(10);
+  private static final Duration RANKING_STAGE_LOOKUP_BUDGET = Duration.ofSeconds(10);
 
   private final HomeRankingRepository rankings;
   private final MusicExternalIdRepository externalIds;
@@ -60,7 +60,7 @@ public class HomeRankingService {
       return List.of();
     }
 
-    long lookupDeadline = System.nanoTime() + RANKING_LOOKUP_BUDGET.toNanos();
+    long representativeLookupDeadline = System.nanoTime() + RANKING_STAGE_LOOKUP_BUDGET.toNanos();
     Map<Long, AlbumTotals> totalsByAlbum = new HashMap<>();
     boolean trackLookupBudgetExhausted = false;
 
@@ -68,7 +68,7 @@ public class HomeRankingService {
     Map<String, Long> resolvedAlbumIds = new HashMap<>();
 
     for (HomeRankingCountRow row : rows) {
-      if (row.getMusicType() == MusicType.TRACK && !hasLookupBudget(lookupDeadline)) {
+      if (row.getMusicType() == MusicType.TRACK && !hasLookupBudget(representativeLookupDeadline)) {
         if (!trackLookupBudgetExhausted) {
           log.warn("Home ranking representative album lookup budget exhausted");
           trackLookupBudgetExhausted = true;
@@ -117,10 +117,13 @@ public class HomeRankingService {
                     .thenComparing(AlbumRank::albumId))
             .toList();
 
+    // 대표 앨범 조회 시간과 별도로 상세 조회 예산을 확보한다.
+    long albumDetailLookupDeadline = System.nanoTime() + RANKING_STAGE_LOOKUP_BUDGET.toNanos();
+
     // 일부 앨범 메타데이터 조회에 실패해도 다음 순위의 앨범으로 응답을 채운다.
     List<HomeRankingResponse> responses = new ArrayList<>(MAX_RANKINGS);
     for (AlbumRank rank : ordered) {
-      if (!hasLookupBudget(lookupDeadline)) {
+      if (!hasLookupBudget(albumDetailLookupDeadline)) {
         log.warn("Home ranking album detail lookup budget exhausted");
         break;
       }
