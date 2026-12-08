@@ -19,17 +19,22 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
 public class HomeRankingService {
+
+  private static final Logger log = LoggerFactory.getLogger(HomeRankingService.class);
 
   private static final int MAX_RANKINGS = 10;
   private static final int MAX_CACHED_TRACKS = 1024;
@@ -60,25 +65,32 @@ public class HomeRankingService {
     Map<String, Long> resolvedAlbumIds = new HashMap<>();
 
     for (HomeRankingCountRow row : rows) {
+      try {
+        Long albumId;
 
-      Long albumId;
+        if (row.getMusicType() == MusicType.ALBUM) {
+          albumId = row.getMusicId();
+        } else if (row.getMusicType() == MusicType.TRACK) {
+          albumId = resolveAlbumForTrack(row.getMusicId(), resolvedAlbumIds);
+        } else {
+          throw new IllegalStateException("지원하지 않는 음악 유형입니다: " + row.getMusicType());
+        }
 
-      if (row.getMusicType() == MusicType.ALBUM) {
-        albumId = row.getMusicId();
+        // 대표 앨범 후보가 없거나 조회에 실패한 곡은 해당 집계만 제외한다.
+        if (albumId == null) {
+          continue;
+        }
 
-      } else if (row.getMusicType() == MusicType.TRACK) {
-        albumId = resolveAlbumForTrack(row.getMusicId(), resolvedAlbumIds);
-
-      } else {
-        throw new IllegalStateException("지원하지 않는 음악 유형입니다: " + row.getMusicType());
+        totalsByAlbum.computeIfAbsent(albumId, ignored -> new AlbumTotals()).add(row);
+      } catch (BusinessException exception) {
+        if (!isRecoverableMusicLookupFailure(exception)) {
+          throw exception;
+        }
+        log.warn(
+            "Skipping home ranking music {} after metadata lookup failed: {}",
+            row.getMusicId(),
+            exception.getErrorCode());
       }
-
-      // 대표 앨범 후보가 실제로 없는 곡만 집계에서 제외한다.
-      if (albumId == null) {
-        continue;
-      }
-
-      totalsByAlbum.computeIfAbsent(albumId, ignored -> new AlbumTotals()).add(row);
     }
 
     List<AlbumRank> ordered =
@@ -92,23 +104,42 @@ public class HomeRankingService {
                     .reversed()
                     .thenComparing(AlbumRank::latestCreatedAt, Comparator.reverseOrder())
                     .thenComparing(AlbumRank::albumId))
-            .limit(MAX_RANKINGS)
             .toList();
 
-    // 순위가 확정된 앨범에 대해서만 카드 메타데이터를 조회한다.
-    return ordered.stream()
-        .map(
-            rank -> {
-              var album = albums.getAlbum(rank.albumId());
+    // 일부 앨범 메타데이터 조회에 실패해도 다음 순위의 앨범으로 응답을 채운다.
+    List<HomeRankingResponse> responses = new ArrayList<>(MAX_RANKINGS);
+    for (AlbumRank rank : ordered) {
+      try {
+        var album = albums.getAlbum(rank.albumId());
+        responses.add(
+            new HomeRankingResponse(
+                rank.albumId(),
+                album.title(),
+                album.artistName(),
+                album.coverImageUrl(),
+                rank.score()));
+        if (responses.size() == MAX_RANKINGS) {
+          break;
+        }
+      } catch (BusinessException exception) {
+        if (!isRecoverableMusicLookupFailure(exception)) {
+          throw exception;
+        }
+        log.warn(
+            "Skipping home ranking album {} after metadata lookup failed: {}",
+            rank.albumId(),
+            exception.getErrorCode());
+      }
+    }
+    return List.copyOf(responses);
+  }
 
-              return new HomeRankingResponse(
-                  rank.albumId(),
-                  album.title(),
-                  album.artistName(),
-                  album.coverImageUrl(),
-                  rank.score());
-            })
-        .toList();
+  private boolean isRecoverableMusicLookupFailure(BusinessException exception) {
+    ErrorCode errorCode = exception.getErrorCode();
+    return errorCode == ErrorCode.MUSIC_CATALOG_UNAVAILABLE
+        || errorCode == ErrorCode.MUSIC_EXTERNAL_ID_NOT_FOUND
+        || errorCode == ErrorCode.MUSIC_MAPPING_MISSING
+        || errorCode == ErrorCode.ALBUM_NOT_FOUND;
   }
 
   private Long resolveAlbumForTrack(Long trackId, Map<String, Long> resolvedAlbumIds) {
