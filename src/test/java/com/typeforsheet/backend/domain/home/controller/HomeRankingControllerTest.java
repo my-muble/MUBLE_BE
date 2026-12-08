@@ -308,25 +308,29 @@ class HomeRankingControllerTest {
   }
 
   @Test
-  void propagatesMusicBrainzFailuresInsteadOfReturningWrongRankings() throws Exception {
+  void skipsTrackWhenMusicBrainzLookupFailsAndReturnsOtherRankings() throws Exception {
     User viewer = user("ranking-upstream-failure");
+    MusicItem album = music(MusicType.ALBUM);
     MusicItem track = music(MusicType.TRACK);
+    albumDetails(album);
 
     attachRecording(track, RECORDING_ID);
+    save(viewer, album, null, "available album", false, NOW.minusMinutes(3));
     save(viewer, track, (byte) 10, null, false, NOW.minusMinutes(2));
 
     when(catalog.findRepresentativeReleaseGroupId(RECORDING_ID))
         .thenThrow(new BusinessException(ErrorCode.MUSIC_CATALOG_UNAVAILABLE));
 
     mvc.perform(authorized(viewer))
-        .andExpect(status().isBadGateway())
-        .andExpect(jsonPath("$.code").value("MUSIC_CATALOG_UNAVAILABLE"));
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.length()").value(1))
+        .andExpect(jsonPath("$.data[0].albumId").value(album.getId()));
 
-    verifyNoInteractions(musicResolver, albums);
+    verify(albums).getAlbum(album.getId());
   }
 
   @Test
-  void propagatesMissingExternalMusicSeparately() throws Exception {
+  void skipsTrackWhenExternalMusicIsMissing() throws Exception {
     User viewer = user("ranking-external-missing");
     MusicItem track = music(MusicType.TRACK);
 
@@ -337,24 +341,75 @@ class HomeRankingControllerTest {
         .thenThrow(new BusinessException(ErrorCode.MUSIC_EXTERNAL_ID_NOT_FOUND));
 
     mvc.perform(authorized(viewer))
-        .andExpect(status().isNotFound())
-        .andExpect(jsonPath("$.code").value("MUSIC_EXTERNAL_ID_NOT_FOUND"));
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.length()").value(0));
 
     verifyNoInteractions(musicResolver, albums);
   }
 
   @Test
-  void rejectsTracksWithMissingRecordingMappings() throws Exception {
+  void skipsTracksWithMissingRecordingMappings() throws Exception {
     User viewer = user("ranking-mapping-missing");
     MusicItem track = music(MusicType.TRACK);
 
     save(viewer, track, null, "record", false, NOW.minusMinutes(2));
 
     mvc.perform(authorized(viewer))
-        .andExpect(status().isInternalServerError())
-        .andExpect(jsonPath("$.code").value("MUSIC_MAPPING_MISSING"));
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.length()").value(0));
 
     verifyNoInteractions(catalog, musicResolver, albums);
+  }
+
+  @Test
+  void skipsAlbumWhoseMetadataFailsAndFillsRankingFromNextCandidate() throws Exception {
+    User viewer = user("ranking-album-metadata-failure");
+    List<MusicItem> candidateAlbums = new ArrayList<>();
+
+    for (int i = 0; i < 11; i++) {
+      MusicItem album = music(MusicType.ALBUM);
+      candidateAlbums.add(album);
+      save(viewer, album, null, "ranking candidate", false, NOW.minusMinutes(i));
+    }
+
+    when(albums.getAlbum(candidateAlbums.get(0).getId()))
+        .thenThrow(new BusinessException(ErrorCode.MUSIC_CATALOG_UNAVAILABLE));
+    for (int i = 1; i < candidateAlbums.size(); i++) {
+      albumDetails(candidateAlbums.get(i));
+    }
+
+    mvc.perform(authorized(viewer))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.length()").value(10))
+        .andExpect(jsonPath("$.data[0].albumId").value(candidateAlbums.get(1).getId()))
+        .andExpect(jsonPath("$.data[9].albumId").value(candidateAlbums.get(10).getId()));
+  }
+
+  @Test
+  void propagatesMusicMappingConflict() throws Exception {
+    User viewer = user("ranking-mapping-conflict");
+    MusicItem album = music(MusicType.ALBUM);
+    save(viewer, album, null, "record", false, NOW.minusMinutes(1));
+
+    when(albums.getAlbum(album.getId()))
+        .thenThrow(new BusinessException(ErrorCode.MUSIC_MAPPING_CONFLICT));
+
+    mvc.perform(authorized(viewer))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("MUSIC_MAPPING_CONFLICT"));
+  }
+
+  @Test
+  void convertsUnexpectedRuntimeExceptionToInternalServerError() throws Exception {
+    User viewer = user("ranking-unexpected-error");
+    MusicItem album = music(MusicType.ALBUM);
+    save(viewer, album, null, "record", false, NOW.minusMinutes(1));
+
+    when(albums.getAlbum(album.getId())).thenThrow(new IllegalStateException("unexpected"));
+
+    mvc.perform(authorized(viewer))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
   }
 
   private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder authorized(
